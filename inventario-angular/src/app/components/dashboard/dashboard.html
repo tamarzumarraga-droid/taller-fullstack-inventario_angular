@@ -1,0 +1,35 @@
+<section class="dashboard-contenedor" *ngIf="resumen">
+  <!-- Tarjetas principales de métricas (KPIs) -->
+  <div class="kpi-grid">
+    <div class="kpi-card tarjeta-lila">
+      <span class="kpi-etiqueta">Total de Productos</span>
+      <strong class="kpi-valor">{{ resumen.total_productos }}</strong>
+      <small>Ítems registrados en catálogo</small>
+    </div>
+
+    <div class="kpi-card tarjeta-menta">
+      <span class="kpi-etiqueta">Valor Total del Inventario</span>
+      <strong class="kpi-valor">${{ resumen.valor_inventario | number : '1.2-2' }}</strong>
+      <small>Suma de (precio × stock)</small>
+    </div>
+
+    <div class="kpi-card tarjeta-coral">
+      <span class="kpi-etiqueta">Productos con Stock Bajo</span>
+      <strong class="kpi-valor">{{ resumen.productos_stock_bajo }}</strong>
+      <small>Con menos de 5 unidades</small>
+    </div>
+  </div>
+
+  <!-- Desglose por categoría -->
+  <div class="categorias-box">
+    <h3>Distribución por Categoría</h3>
+    <div class="categorias-chips">
+      <div class="chip-categoria" *ngFor="let cat of resumen.por_categoria">
+        <span class="chip-nombre">{{ cat.categoria }}</span>
+        <span class="chip-datos">
+          <strong>{{ cat.total_productos }}</strong> prod. · ${{ cat.valor_categoria | number : '1.2-2' }}
+        </span>
+      </div>
+    </div>
+  </div>
+</section>

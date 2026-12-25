@@ -1,0 +1,64 @@
+<div class="form-card">
+  <h2>{{ productoEditar ? 'Editar Producto #' + productoEditar.id : 'Registrar Nuevo Producto' }}</h2>
+
+  <div class="alerta-error" *ngIf="errorLocal">
+    {{ errorLocal }}
+  </div>
+
+  <form (ngSubmit)="enviarFormulario()" class="form-grid">
+    <div class="campo">
+      <label for="nombre">Nombre del producto</label>
+      <input
+        id="nombre"
+        type="text"
+        name="nombre"
+        [(ngModel)]="formulario.nombre"
+        placeholder="Ej. Teclado Mecánico RGB"
+        maxlength="120"
+        required
+      />
+    </div>
+
+    <div class="campo">
+      <label for="categoria">Categoría</label>
+      <select id="categoria" name="categoria" [(ngModel)]="formulario.categoria" required>
+        <option *ngFor="let cat of categorias" [value]="cat">{{ cat }}</option>
+      </select>
+    </div>
+
+    <div class="campo">
+      <label for="precio">Precio ($ USD)</label>
+      <input
+        id="precio"
+        type="number"
+        name="precio"
+        [(ngModel)]="formulario.precio"
+        step="0.01"
+        placeholder="0.00"
+        required
+      />
+    </div>
+
+    <div class="campo">
+      <label for="stock">Stock (unidades)</label>
+      <input
+        id="stock"
+        type="number"
+        name="stock"
+        [(ngModel)]="formulario.stock"
+        step="1"
+        placeholder="0"
+        required
+      />
+    </div>
+
+    <div class="botones-form">
+      <button type="submit" class="btn-guardar">
+        {{ productoEditar ? 'Actualizar Producto' : 'Guardar Producto' }}
+      </button>
+      <button type="button" class="btn-cancelar" *ngIf="productoEditar" (click)="cancelarEdicion()">
+        Cancelar
+      </button>
+    </div>
+  </form>
+</div>

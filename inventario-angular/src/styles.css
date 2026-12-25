@@ -1,0 +1,34 @@
+@import url('https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap');
+
+:root {
+  --rosa-pastel: #ffd6e0;
+  --rosa-fuerte: #e07a96;
+  --lila-suave: #e2d4f0;
+  --lila-fuerte: #8e6fb0;
+  --verde-menta: #c9f2df;
+  --verde-fuerte: #3b9c72;
+  --coral-suave: #ffcabd;
+  --coral-fuerte: #d95d62;
+  --fondo-pagina: #fff9fb;
+  --blanco: #ffffff;
+  --texto-principal: #3d3447;
+  --texto-secundario: #6e627a;
+  --borde-suave: #ebd9e8;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: 'Montserrat', sans-serif;
+  background-color: var(--fondo-pagina);
+  color: var(--texto-principal);
+  line-height: 1.5;
+}
+
+button, input, select {
+  font-family: 'Montserrat', sans-serif;
+}

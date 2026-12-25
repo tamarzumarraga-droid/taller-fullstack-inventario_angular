@@ -1,0 +1,100 @@
+<div class="contenedor-principal">
+  <!-- Encabezado Pastel -->
+  <header class="encabezado">
+    <div>
+      <h1>Gestión de Inventario Tecnológico</h1>
+      <p>Angular Standalone + FastAPI + PostgreSQL</p>
+    </div>
+    <span class="badge-total">Mostrando {{ productosFiltrados.length }} productos</span>
+  </header>
+
+  <!-- Notificaciones -->
+  <div class="notificacion exito" *ngIf="mensajeExito">{{ mensajeExito }}</div>
+  <div class="notificacion error" *ngIf="mensajeError">{{ mensajeError }}</div>
+
+  <!-- 1. Dashboard Resumen -->
+  <app-dashboard [resumen]="resumen"></app-dashboard>
+
+  <!-- 2. Formulario de Creación / Edición -->
+  <app-producto-formulario
+    [productoEditar]="productoEnEdicion"
+    (guardar)="guardarProducto($event)"
+    (cancelar)="productoEnEdicion = null"
+  ></app-producto-formulario>
+
+  <!-- 3. Barra de Búsqueda y Filtros -->
+  <section class="barra-filtros">
+    <div class="buscador">
+      <input
+        type="text"
+        [(ngModel)]="textoBusqueda"
+        (keyup.enter)="buscarPorNombre()"
+        placeholder="Buscar producto por nombre..."
+      />
+      <button type="button" class="btn-lila" (click)="buscarPorNombre()">Buscar</button>
+    </div>
+
+    <div class="filtros-derecha">
+      <select [(ngModel)]="categoriaSeleccionada" (change)="aplicarFiltrosLocales()">
+        <option *ngFor="let cat of categorias" [value]="cat">
+          Categoría: {{ cat }}
+        </option>
+      </select>
+
+      <button
+        type="button"
+        class="btn-stock"
+        [class.activo]="soloStockBajo"
+        (click)="alternarStockBajo()"
+      >
+        {{ soloStockBajo ? 'Viendo Stock Bajo (<5)' : 'Filtrar Stock Bajo (<5)' }}
+      </button>
+
+      <button type="button" class="btn-limpiar" (click)="limpiarFiltros()">Limpiar</button>
+    </div>
+  </section>
+
+  <!-- 4. Tabla de Productos -->
+  <div class="tabla-responsive">
+    <table>
+      <thead>
+        <tr>
+          <th>ID</th>
+          <th>Nombre del Producto</th>
+          <th>Categoría</th>
+          <th>Precio</th>
+          <th>Stock</th>
+          <th>Acciones</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr *ngFor="let prod of productosFiltrados" [class.fila-alerta]="prod.stock < 5">
+          <td><strong>#{{ prod.id }}</strong></td>
+          <td>{{ prod.nombre }}</td>
+          <td>
+            <span class="etiqueta-cat">{{ prod.categoria }}</span>
+          </td>
+          <td>${{ prod.precio | number : '1.2-2' }}</td>
+          <td>
+            <span class="badge-stock" [class.bajo]="prod.stock < 5">
+              {{ prod.stock }} unid.
+            </span>
+          </td>
+          <td class="celda-acciones">
+            <button type="button" class="btn-editar" (click)="seleccionarParaEditar(prod)">
+              Editar
+            </button>
+            <button type="button" class="btn-eliminar" (click)="confirmarYEliminar(prod)">
+              Eliminar
+            </button>
+          </td>
+        </tr>
+        <tr *ngIf="productosFiltrados.length === 0">
+          <td colspan="6" class="sin-resultados">
+            No se encontraron productos con los filtros actuales.
+          </td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</div>

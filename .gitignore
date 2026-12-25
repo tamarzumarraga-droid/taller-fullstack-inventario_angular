@@ -1,0 +1,15 @@
+# Secretos y entorno virtual de Python
+backend/.env
+.env
+backend/.venv/
+**/__pycache__/
+*.pyc
+
+# Dependencias generadas de Angular
+inventario-angular/node_modules/
+inventario-angular/.angular/
+inventario-angular/dist/
+
+# Basura del sistema y editor
+.DS_Store
+Thumbs.db
