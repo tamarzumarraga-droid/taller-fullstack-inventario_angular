@@ -1,401 +1,522 @@
+import hashlib
 import os
+import secrets
 from decimal import Decimal
-from typing import Literal
+from typing import List, Optional
 
 import psycopg
-from psycopg.rows import dict_row
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import HTMLResponse
-from pydantic import BaseModel, Field, field_validator
+from psycopg.rows import dict_row
+from pydantic import BaseModel, EmailStr, Field
 
-# 1. Cargar las variables de entorno desde el archivo .env
-# Esto evita escribir contraseñas directamente en el código fuente.
 load_dotenv()
 
-DB_HOST = os.getenv("DB_HOST", "localhost")
-DB_PORT = os.getenv("DB_PORT", "5432")
-DB_NAME = os.getenv("DB_NAME", "tienda_tecnologica")
-DB_USER = os.getenv("DB_USER", "postgres")
-DB_PASSWORD = os.getenv("DB_PASSWORD", "postgres")
-
-
-# 2. Función auxiliar para conectarnos a PostgreSQL
-# row_factory=dict_row hace que PostgreSQL devuelva cada fila como un diccionario
-# (por ejemplo: {"id": 1, "nombre": "Laptop..."}) en lugar de una tupla sin nombres.
-def get_connection():
-    return psycopg.connect(
-        host=DB_HOST,
-        port=DB_PORT,
-        dbname=DB_NAME,
-        user=DB_USER,
-        password=DB_PASSWORD,
-        row_factory=dict_row,
-    )
-
-
-# 3. Inicializar la aplicación FastAPI
-# Desactivamos el docs por defecto (docs_url=None) para crear nuestra versión pastel en /docs.
 app = FastAPI(
-    title="API Inventario Tecnológico",
-    description="API REST con FastAPI y PostgreSQL para gestión de productos",
-    version="1.0.0",
+    title="API E-Commerce - Tienda Universitaria",
+    description="Backend FastAPI + PostgreSQL (6 tablas en 3FN) con transacciones y analítica.",
+    version="2.0.0",
     docs_url=None,
-    redoc_url=None,
 )
 
-# 4. Configurar CORS (Cross-Origin Resource Sharing)
-# Permite que el frontend en Angular (puerto 4200) pueda hacer peticiones HTTP a esta API (puerto 8000).
+# Permitir conexión desde Angular
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:4200", "http://127.0.0.1:4200", "*"],
+    allow_origins=["http://localhost:4200", "http://127.0.0.1:4200"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
 
-# 5. Esquemas de validación con Pydantic
-# Garantizan que los datos entrantes cumplan exactamente con las reglas del taller.
-CategoriaPermitida = Literal[
-    "Computadoras",
-    "Periféricos",
-    "Almacenamiento",
-    "Redes",
-    "Accesorios",
-]
+def get_connection():
+    return psycopg.connect(
+        host=os.getenv("DB_HOST", "localhost"),
+        port=os.getenv("DB_PORT", "5432"),
+        dbname=os.getenv("DB_NAME", "tienda_universitaria"),
+        user=os.getenv("DB_USER", "postgres"),
+        password=os.getenv("DB_PASSWORD", "postgres"),
+        row_factory=dict_row,
+    )
 
 
-class ProductoEntrada(BaseModel):
-    nombre: str = Field(..., min_length=1, max_length=120, description="Nombre del producto")
-    categoria: CategoriaPermitida = Field(..., description="Una de las 5 categorías permitidas")
-    precio: Decimal = Field(..., gt=0, description="Precio positivo mayor a 0")
-    stock: int = Field(..., ge=0, description="Cantidad en inventario mayor o igual a 0")
-
-    # Validador extra para evitar nombres compuestos solo por espacios en blanco
-    @field_validator("nombre")
-    @classmethod
-    def nombre_no_vacio(cls, valor: str) -> str:
-        limpio = valor.strip()
-        if not limpio:
-            raise ValueError("El nombre del producto no puede estar vacío.")
-        return limpio
-
-
-class ProductoSalida(ProductoEntrada):
-    id: int
+def hash_password(password: str) -> str:
+    salt = secrets.token_hex(8)
+    digest = hashlib.pbkdf2_hmac(
+        "sha256", password.encode("utf-8"), salt.encode("utf-8"), 100_000
+    ).hex()
+    return f"pbkdf2${salt}${digest}"
 
 
 # ============================================================================
-# ENDPOINT PERSONALIZADO PARA SWAGGER UI (/docs) EN PALETA PASTEL
+# SWAGGER UI PERSONALIZADO (TEMA PASTEL)
 # ============================================================================
 @app.get("/docs", include_in_schema=False)
-def swagger_ui_pastel():
-    html = """
-    <!DOCTYPE html>
-    <html lang="es">
-    <head>
-        <meta charset="UTF-8">
-        <title>API Inventario - Swagger Pastel</title>
-        <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui.css">
-        <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700&display=swap" rel="stylesheet">
-        <style>
-            :root {
-                --rosa-pastel: #ffd6e0;
-                --lila-suave: #e2d4f0;
-                --malva-medio: #b392ac;
-                --verde-menta: #c9f2df;
-                --coral-suave: #ffcabd;
-                --fondo-crema: #fff9fb;
-                --texto-oscuro: #3d3447;
-            }
-            body {
-                background-color: var(--fondo-crema);
-                font-family: 'Montserrat', sans-serif !important;
-                margin: 0;
-            }
-            /* Barra superior pastel */
-            .swagger-ui .topbar {
-                background: linear-gradient(90deg, var(--rosa-pastel), var(--lila-suave));
-                border-bottom: 2px solid var(--malva-medio);
-            }
-            .swagger-ui .topbar .download-url-wrapper { display: none; }
-            .swagger-ui .info .title {
-                color: var(--texto-oscuro);
-                font-family: 'Montserrat', sans-serif;
-            }
-            /* Tarjetas de endpoints */
-            .swagger-ui .opblock {
-                border-radius: 12px;
-                box-shadow: 0 3px 10px rgba(179, 146, 172, 0.15);
-                border-width: 1.5px;
-            }
-            /* GET -> Lila suave */
-            .swagger-ui .opblock.opblock-get {
-                background: rgba(226, 212, 240, 0.35);
-                border-color: #c3aed6;
-            }
-            .swagger-ui .opblock.opblock-get .opblock-summary-method {
-                background: #a589c1;
-                border-radius: 8px;
-            }
-            /* POST -> Verde menta */
-            .swagger-ui .opblock.opblock-post {
-                background: rgba(201, 242, 223, 0.4);
-                border-color: #8fd9b6;
-            }
-            .swagger-ui .opblock.opblock-post .opblock-summary-method {
-                background: #57b88a;
-                border-radius: 8px;
-            }
-            /* PUT -> Rosa pastel */
-            .swagger-ui .opblock.opblock-put {
-                background: rgba(255, 214, 224, 0.45);
-                border-color: #f4a6b8;
-            }
-            .swagger-ui .opblock.opblock-put .opblock-summary-method {
-                background: #e07a96;
-                border-radius: 8px;
-            }
-            /* DELETE -> Coral suave */
-            .swagger-ui .opblock.opblock-delete {
-                background: rgba(255, 202, 189, 0.45);
-                border-color: #f4978e;
-            }
-            .swagger-ui .opblock.opblock-delete .opblock-summary-method {
-                background: #e56b6f;
-                border-radius: 8px;
-            }
-            /* Botones Try it out y Execute */
-            .swagger-ui .btn.try-out__btn {
-                border-color: var(--malva-medio);
-                color: var(--texto-oscuro);
-                background-color: #ffffff;
-                border-radius: 8px;
-                font-weight: 600;
-            }
-            .swagger-ui .btn.execute {
-                background-color: #a589c1;
-                border-color: #8e6fb0;
-                border-radius: 8px;
-                font-weight: 600;
-            }
-            .swagger-ui section.models {
-                border-radius: 12px;
-                background: #ffffff;
-                border: 1.5px solid var(--lila-suave);
-            }
-        </style>
-    </head>
-    <body>
-        <div id="swagger-ui"></div>
-        <script src="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui-bundle.js"></script>
-        <script>
-            window.onload = function() {
-                SwaggerUIBundle({
-                    url: '/openapi.json',
-                    dom_id: '#swagger-ui',
-                    presets: [SwaggerUIBundle.presets.apis],
-                    layout: "BaseLayout"
-                });
-            };
-        </script>
-    </body>
-    </html>
+def custom_swagger_ui() -> HTMLResponse:
+    html = get_swagger_ui_html(
+        openapi_url=app.openapi_url,
+        title=f"{app.title} - Docs",
+    ).body.decode("utf-8")
+
+    pastel_css = """
+    <style>
+      @import url('https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700&display=swap');
+      body { background-color: #fdf6f9; font-family: 'Montserrat', sans-serif; }
+      .swagger-ui .topbar { background: linear-gradient(90deg, #d8b4e2, #f4c2c2); }
+      .swagger-ui .info .title { color: #7a5473; font-family: 'Montserrat', sans-serif; }
+      .swagger-ui .opblock.opblock-get { border-color: #b5e2d3; background: rgba(181, 226, 211, 0.16); }
+      .swagger-ui .opblock.opblock-post { border-color: #d8b4e2; background: rgba(216, 180, 226, 0.16); }
+      .swagger-ui .opblock.opblock-put { border-color: #f7c59f; background: rgba(247, 197, 159, 0.16); }
+      .swagger-ui .opblock.opblock-delete { border-color: #f4a6b8; background: rgba(244, 166, 184, 0.16); }
+    </style>
     """
-    return HTMLResponse(content=html)
+    return HTMLResponse(html.replace("</head>", f"{pastel_css}</head>"))
 
 
 # ============================================================================
-# ENDPOINTS REST OBLIGATORIOS DEL TALLER
+# ESQUEMAS (PYDANTIC)
 # ============================================================================
-# IMPORTANTE: Las rutas fijas (/buscar, /stock-bajo) deben ir ANTES de /productos/{id}
-# para que FastAPI no confunda la palabra "buscar" con un número de ID.
+class CategoriaCreate(BaseModel):
+    nombre: str = Field(..., min_length=2, max_length=100)
 
 
-# 1. Buscar productos por nombre (GET /productos/buscar?nombre=...)
-@app.get("/productos/buscar", response_model=list[ProductoSalida], tags=["Consultas Especiales"])
-def buscar_productos(nombre: str = Query(..., min_length=1, description="Texto a buscar en el nombre")):
+class ProductoCreate(BaseModel):
+    nombre: str = Field(..., min_length=2, max_length=120)
+    precio: Decimal = Field(..., ge=0)
+    stock: int = Field(..., ge=0)
+    id_categoria: int = Field(..., gt=0)
+
+
+class ProductoUpdate(BaseModel):
+    nombre: Optional[str] = Field(None, min_length=2, max_length=120)
+    precio: Optional[Decimal] = Field(None, ge=0)
+    stock: Optional[int] = Field(None, ge=0)
+    activo: Optional[bool] = None
+    id_categoria: Optional[int] = Field(None, gt=0)
+
+
+class UsuarioCreate(BaseModel):
+    nombre: str = Field(..., min_length=2, max_length=80)
+    apellido: str = Field(..., min_length=2, max_length=80)
+    email: EmailStr
+    password: str = Field(..., min_length=4)
+    id_rol: int = Field(default=2, gt=0)  # 2 = cliente
+
+
+class ItemPedido(BaseModel):
+    id_producto: int = Field(..., gt=0)
+    cantidad: int = Field(..., gt=0)
+
+
+class PedidoCreate(BaseModel):
+    id_usuario: int = Field(..., gt=0)
+    items: List[ItemPedido] = Field(..., min_length=1)
+
+
+# ============================================================================
+# INICIO
+# ============================================================================
+@app.get("/", tags=["Sistema"])
+def inicio():
+    return {"mensaje": "API tienda_universitaria funcionando correctamente", "docs": "/docs"}
+
+
+# ============================================================================
+# ROLES Y USUARIOS
+# ============================================================================
+@app.get("/roles", tags=["Usuarios"])
+def listar_roles():
     with get_connection() as conn:
         with conn.cursor() as cur:
-            # ILIKE realiza búsqueda sin importar mayúsculas o minúsculas en PostgreSQL
+            cur.execute("SELECT id_rol, nombre FROM roles ORDER BY id_rol;")
+            return cur.fetchall()
+
+
+@app.get("/usuarios", tags=["Usuarios"])
+def listar_usuarios():
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT u.id_usuario, u.nombre, u.apellido, u.email, r.nombre AS rol
+                FROM usuarios u
+                INNER JOIN roles r ON u.id_rol = r.id_rol
+                ORDER BY u.id_usuario;
+            """)
+            return cur.fetchall()
+
+
+@app.post("/usuarios", status_code=201, tags=["Usuarios"])
+def crear_usuario(usuario: UsuarioCreate):
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            try:
+                cur.execute(
+                    """
+                    INSERT INTO usuarios (nombre, apellido, email, password_hash, id_rol)
+                    VALUES (%s, %s, %s, %s, %s)
+                    RETURNING id_usuario, nombre, apellido, email, id_rol;
+                    """,
+                    (
+                        usuario.nombre,
+                        usuario.apellido,
+                        usuario.email,
+                        hash_password(usuario.password),
+                        usuario.id_rol,
+                    ),
+                )
+                return cur.fetchone()
+            except psycopg.errors.UniqueViolation:
+                conn.rollback()
+                raise HTTPException(status_code=400, detail="Ese correo electrónico ya está registrado.")
+            except psycopg.errors.ForeignKeyViolation:
+                conn.rollback()
+                raise HTTPException(status_code=400, detail="El rol indicado no existe.")
+
+
+# ============================================================================
+# CATEGORÍAS
+# ============================================================================
+@app.get("/categorias", tags=["Categorías"])
+def listar_categorias():
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT id_categoria, nombre FROM categorias ORDER BY nombre;")
+            return cur.fetchall()
+
+
+@app.post("/categorias", status_code=201, tags=["Categorías"])
+def crear_categoria(categoria: CategoriaCreate):
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            try:
+                cur.execute(
+                    "INSERT INTO categorias (nombre) VALUES (%s) RETURNING id_categoria, nombre;",
+                    (categoria.nombre,),
+                )
+                return cur.fetchone()
+            except psycopg.errors.UniqueViolation:
+                conn.rollback()
+                raise HTTPException(status_code=400, detail="Esa categoría ya existe.")
+
+
+# ============================================================================
+# PRODUCTOS (CRUD + BORRADO LÓGICO)
+# ============================================================================
+@app.get("/productos", tags=["Productos"])
+def listar_productos(
+    solo_activos: bool = Query(True, description="Si es True, oculta productos dados de baja."),
+    id_categoria: Optional[int] = None,
+    buscar: Optional[str] = None,
+):
+    filtros = []
+    valores = []
+
+    if solo_activos:
+        filtros.append("p.activo = TRUE")
+    if id_categoria is not None:
+        filtros.append("p.id_categoria = %s")
+        valores.append(id_categoria)
+    if buscar:
+        filtros.append("p.nombre ILIKE %s")
+        valores.append(f"%{buscar}%")
+
+    where_sql = f"WHERE {' AND '.join(filtros)}" if filtros else ""
+
+    with get_connection() as conn:
+        with conn.cursor() as cur:
             cur.execute(
-                """
-                SELECT id, nombre, categoria, precio, stock
-                FROM productos
-                WHERE nombre ILIKE %s
-                ORDER BY id ASC;
+                f"""
+                SELECT p.id_producto, p.nombre, p.precio, p.stock, p.activo,
+                       p.id_categoria, c.nombre AS categoria
+                FROM productos p
+                INNER JOIN categorias c ON p.id_categoria = c.id_categoria
+                {where_sql}
+                ORDER BY p.id_producto;
                 """,
-                (f"%{nombre.strip()}%",),
+                valores,
             )
             return cur.fetchall()
 
 
-# 2. Consultar productos con stock inferior a 5 (GET /productos/stock-bajo)
-@app.get("/productos/stock-bajo", response_model=list[ProductoSalida], tags=["Consultas Especiales"])
-def productos_stock_bajo():
+@app.get("/productos/{id_producto}", tags=["Productos"])
+def obtener_producto(id_producto: int):
     with get_connection() as conn:
         with conn.cursor() as cur:
             cur.execute(
                 """
-                SELECT id, nombre, categoria, precio, stock
-                FROM productos
-                WHERE stock < 5
-                ORDER BY stock ASC, id ASC;
-                """
-            )
-            return cur.fetchall()
-
-
-# 3. Listar todos los productos (GET /productos)
-@app.get("/productos", response_model=list[ProductoSalida], tags=["CRUD Productos"])
-def listar_productos():
-    with get_connection() as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                """
-                SELECT id, nombre, categoria, precio, stock
-                FROM productos
-                ORDER BY id ASC;
-                """
-            )
-            return cur.fetchall()
-
-
-# 4. Consultar un producto por su ID (GET /productos/{id})
-@app.get("/productos/{producto_id}", response_model=ProductoSalida, tags=["CRUD Productos"])
-def obtener_producto(producto_id: int):
-    with get_connection() as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                """
-                SELECT id, nombre, categoria, precio, stock
-                FROM productos
-                WHERE id = %s;
+                SELECT p.id_producto, p.nombre, p.precio, p.stock, p.activo,
+                       p.id_categoria, c.nombre AS categoria
+                FROM productos p
+                INNER JOIN categorias c ON p.id_categoria = c.id_categoria
+                WHERE p.id_producto = %s;
                 """,
-                (producto_id,),
+                (id_producto,),
             )
             producto = cur.fetchone()
             if not producto:
-                raise HTTPException(
-                    status_code=404,
-                    detail=f"No existe ningún producto con el ID {producto_id}.",
-                )
+                raise HTTPException(status_code=404, detail="Producto no encontrado.")
             return producto
 
 
-# 5. Crear un nuevo producto (POST /productos)
-@app.post("/productos", response_model=ProductoSalida, status_code=201, tags=["CRUD Productos"])
-def crear_producto(producto: ProductoEntrada):
+@app.post("/productos", status_code=201, tags=["Productos"])
+def crear_producto(producto: ProductoCreate):
     with get_connection() as conn:
         with conn.cursor() as cur:
-            # RETURNING devuelve el registro recién creado incluyendo su ID autoincremental
-            cur.execute(
-                """
-                INSERT INTO productos (nombre, categoria, precio, stock)
-                VALUES (%s, %s, %s, %s)
-                RETURNING id, nombre, categoria, precio, stock;
-                """,
-                (producto.nombre, producto.categoria, producto.precio, producto.stock),
-            )
-            nuevo = cur.fetchone()
-            conn.commit()
-            return nuevo
+            try:
+                cur.execute(
+                    """
+                    INSERT INTO productos (nombre, precio, stock, id_categoria)
+                    VALUES (%s, %s, %s, %s)
+                    RETURNING id_producto, nombre, precio, stock, activo, id_categoria;
+                    """,
+                    (producto.nombre, producto.precio, producto.stock, producto.id_categoria),
+                )
+                return cur.fetchone()
+            except psycopg.errors.ForeignKeyViolation:
+                conn.rollback()
+                raise HTTPException(status_code=400, detail="La categoría indicada no existe.")
 
 
-# 6. Actualizar un producto existente (PUT /productos/{id})
-@app.put("/productos/{producto_id}", response_model=ProductoSalida, tags=["CRUD Productos"])
-def actualizar_producto(producto_id: int, producto: ProductoEntrada):
+@app.put("/productos/{id_producto}", tags=["Productos"])
+def actualizar_producto(id_producto: int, cambios: ProductoUpdate):
+    datos = cambios.model_dump(exclude_unset=True)
+    if not datos:
+        raise HTTPException(status_code=400, detail="No se enviaron campos para actualizar.")
+
+    columnas = [f"{col} = %s" for col in datos.keys()]
+    valores = list(datos.values()) + [id_producto]
+
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            try:
+                cur.execute(
+                    f"""
+                    UPDATE productos
+                    SET {', '.join(columnas)}
+                    WHERE id_producto = %s
+                    RETURNING id_producto, nombre, precio, stock, activo, id_categoria;
+                    """,
+                    valores,
+                )
+                actualizado = cur.fetchone()
+                if not actualizado:
+                    raise HTTPException(status_code=404, detail="Producto no encontrado.")
+                return actualizado
+            except psycopg.errors.ForeignKeyViolation:
+                conn.rollback()
+                raise HTTPException(status_code=400, detail="La categoría indicada no existe.")
+
+
+@app.delete("/productos/{id_producto}", tags=["Productos"])
+def eliminar_producto(id_producto: int):
+    """Borrado lógico: desactiva el producto sin romper los pedidos históricos."""
     with get_connection() as conn:
         with conn.cursor() as cur:
             cur.execute(
                 """
                 UPDATE productos
-                SET nombre = %s, categoria = %s, precio = %s, stock = %s
-                WHERE id = %s
-                RETURNING id, nombre, categoria, precio, stock;
+                SET activo = FALSE
+                WHERE id_producto = %s
+                RETURNING id_producto, nombre, activo;
                 """,
-                (producto.nombre, producto.categoria, producto.precio, producto.stock, producto_id),
+                (id_producto,),
             )
-            actualizado = cur.fetchone()
-            if not actualizado:
-                raise HTTPException(
-                    status_code=404,
-                    detail=f"No se puede actualizar: el producto con ID {producto_id} no existe.",
+            producto = cur.fetchone()
+            if not producto:
+                raise HTTPException(status_code=404, detail="Producto no encontrado.")
+            return {"mensaje": "Producto desactivado (borrado lógico).", "producto": producto}
+
+
+# ============================================================================
+# PEDIDOS (CON TRANSACCIÓN ATÓMICA)
+# ============================================================================
+@app.get("/pedidos", tags=["Pedidos"])
+def listar_pedidos():
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT pe.id_pedido,
+                       u.nombre || ' ' || u.apellido AS cliente,
+                       pe.fecha,
+                       pe.estado,
+                       COALESCE(SUM(dp.cantidad * dp.precio_unitario), 0) AS total
+                FROM pedidos pe
+                INNER JOIN usuarios u ON pe.id_usuario = u.id_usuario
+                LEFT JOIN detalle_pedido dp ON pe.id_pedido = dp.id_pedido
+                GROUP BY pe.id_pedido, u.nombre, u.apellido, pe.fecha, pe.estado
+                ORDER BY pe.id_pedido DESC;
+            """)
+            return cur.fetchall()
+
+
+@app.post("/pedidos", status_code=201, tags=["Pedidos"])
+def crear_pedido(pedido: PedidoCreate):
+    """
+    Crea un pedido completo en UNA SOLA TRANSACCIÓN:
+    - Bloquea cada producto (FOR UPDATE) para evitar vender de más.
+    - Verifica que esté activo y tenga stock suficiente.
+    - Inserta el pedido y su detalle, y descuenta el stock.
+    - Si algo falla, deshace todo automáticamente (rollback).
+    """
+    with get_connection() as conn:
+        try:
+            with conn.cursor() as cur:
+                # 1. Verificar que el usuario existe
+                cur.execute(
+                    "SELECT id_usuario FROM usuarios WHERE id_usuario = %s;",
+                    (pedido.id_usuario,),
                 )
+                if not cur.fetchone():
+                    raise HTTPException(status_code=404, detail="El usuario indicado no existe.")
+
+                # 2. Crear cabecera del pedido
+                cur.execute(
+                    "INSERT INTO pedidos (id_usuario, estado) VALUES (%s, 'pendiente') RETURNING id_pedido, fecha, estado;",
+                    (pedido.id_usuario,),
+                )
+                nuevo_pedido = cur.fetchone()
+                id_pedido = nuevo_pedido["id_pedido"]
+                total = Decimal("0.00")
+                detalles_guardados = []
+
+                # 3. Validar cada producto, descontar stock e insertar detalle
+                for item in pedido.items:
+                    cur.execute(
+                        """
+                        SELECT id_producto, nombre, precio, stock, activo
+                        FROM productos
+                        WHERE id_producto = %s
+                        FOR UPDATE;
+                        """,
+                        (item.id_producto,),
+                    )
+                    prod = cur.fetchone()
+
+                    if not prod or not prod["activo"]:
+                        raise HTTPException(
+                            status_code=400,
+                            detail=f"El producto ID {item.id_producto} no existe o está inactivo.",
+                        )
+                    if prod["stock"] < item.cantidad:
+                        raise HTTPException(
+                            status_code=400,
+                            detail=f"Stock insuficiente para '{prod['nombre']}'. Disponible: {prod['stock']}.",
+                        )
+
+                    cur.execute(
+                        "UPDATE productos SET stock = stock - %s WHERE id_producto = %s;",
+                        (item.cantidad, item.id_producto),
+                    )
+                    cur.execute(
+                        """
+                        INSERT INTO detalle_pedido (id_pedido, id_producto, cantidad, precio_unitario)
+                        VALUES (%s, %s, %s, %s);
+                        """,
+                        (id_pedido, item.id_producto, item.cantidad, prod["precio"]),
+                    )
+                    subtotal = prod["precio"] * item.cantidad
+                    total += subtotal
+                    detalles_guardados.append(
+                        {
+                            "producto": prod["nombre"],
+                            "cantidad": item.cantidad,
+                            "precio_unitario": prod["precio"],
+                            "subtotal": subtotal,
+                        }
+                    )
+
             conn.commit()
-            return actualizado
+            return {
+                "mensaje": "Pedido creado y stock descontado correctamente.",
+                "id_pedido": id_pedido,
+                "fecha": nuevo_pedido["fecha"],
+                "estado": nuevo_pedido["estado"],
+                "total": total,
+                "detalle": detalles_guardados,
+            }
+        except HTTPException:
+            conn.rollback()
+            raise
+        except Exception as exc:
+            conn.rollback()
+            raise HTTPException(status_code=500, detail=f"Error al crear pedido: {exc}")
 
 
-# 7. Eliminar un producto (DELETE /productos/{id})
-@app.delete("/productos/{producto_id}", tags=["CRUD Productos"])
-def eliminar_producto(producto_id: int):
+# ============================================================================
+# CONSULTAS ANALÍTICAS
+# ============================================================================
+@app.get("/analitica/resumen", tags=["Analítica"])
+def resumen_general():
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT
+                    (SELECT COUNT(*) FROM productos WHERE activo = TRUE) AS productos_activos,
+                    (SELECT COUNT(*) FROM usuarios) AS total_usuarios,
+                    (SELECT COUNT(*) FROM pedidos WHERE estado <> 'cancelado') AS pedidos_validos,
+                    (SELECT COUNT(*) FROM productos WHERE activo = TRUE AND stock < 5) AS productos_stock_bajo,
+                    COALESCE((
+                        SELECT SUM(dp.cantidad * dp.precio_unitario)
+                        FROM detalle_pedido dp
+                        INNER JOIN pedidos pe ON dp.id_pedido = pe.id_pedido
+                        WHERE pe.estado <> 'cancelado'
+                    ), 0) AS ventas_totales;
+            """)
+            return cur.fetchone()
+
+
+@app.get("/analitica/ventas-por-categoria", tags=["Analítica"])
+def ventas_por_categoria():
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT c.nombre AS categoria,
+                       COALESCE(SUM(dp.cantidad), 0) AS unidades_vendidas,
+                       COALESCE(SUM(dp.cantidad * dp.precio_unitario), 0) AS total_vendido
+                FROM categorias c
+                LEFT JOIN productos p ON c.id_categoria = p.id_categoria
+                LEFT JOIN detalle_pedido dp ON p.id_producto = dp.id_producto
+                LEFT JOIN pedidos pe ON dp.id_pedido = pe.id_pedido AND pe.estado <> 'cancelado'
+                GROUP BY c.id_categoria, c.nombre
+                ORDER BY total_vendido DESC;
+            """)
+            return cur.fetchall()
+
+
+@app.get("/analitica/mas-vendidos", tags=["Analítica"])
+def productos_mas_vendidos():
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT p.nombre AS producto,
+                       SUM(dp.cantidad) AS total_unidades,
+                       SUM(dp.cantidad * dp.precio_unitario) AS ingresos
+                FROM detalle_pedido dp
+                INNER JOIN pedidos pe ON dp.id_pedido = pe.id_pedido
+                INNER JOIN productos p ON dp.id_producto = p.id_producto
+                WHERE pe.estado <> 'cancelado'
+                GROUP BY p.id_producto, p.nombre
+                ORDER BY total_unidades DESC, ingresos DESC
+                LIMIT 5;
+            """)
+            return cur.fetchall()
+
+
+@app.get("/analitica/stock-bajo", tags=["Analítica"])
+def productos_stock_bajo(limite: int = Query(5, ge=1)):
     with get_connection() as conn:
         with conn.cursor() as cur:
             cur.execute(
                 """
-                DELETE FROM productos
-                WHERE id = %s
-                RETURNING id, nombre;
+                SELECT p.id_producto, p.nombre, c.nombre AS categoria, p.stock, p.precio
+                FROM productos p
+                INNER JOIN categorias c ON p.id_categoria = c.id_categoria
+                WHERE p.activo = TRUE AND p.stock < %s
+                ORDER BY p.stock ASC;
                 """,
-                (producto_id,),
+                (limite,),
             )
-            eliminado = cur.fetchone()
-            if not eliminado:
-                raise HTTPException(
-                    status_code=404,
-                    detail=f"No se puede eliminar: el producto con ID {producto_id} no existe.",
-                )
-            conn.commit()
-            return {
-                "mensaje": f"Producto '{eliminado['nombre']}' (ID {producto_id}) eliminado correctamente."
-            }
-
-
-# 8. Resumen estadístico del inventario (GET /inventario/resumen)
-@app.get("/inventario/resumen", tags=["Dashboard"])
-def resumen_inventario():
-    with get_connection() as conn:
-        with conn.cursor() as cur:
-            # Totales generales: cantidad de productos, valor monetario total y productos con stock < 5
-            cur.execute(
-                """
-                SELECT
-                    COUNT(*) AS total_productos,
-                    COALESCE(SUM(precio * stock), 0) AS valor_inventario,
-                    COUNT(*) FILTER (WHERE stock < 5) AS productos_stock_bajo
-                FROM productos;
-                """
-            )
-            generales = cur.fetchone()
-
-            # Conteo y valor agrupado por cada categoría
-            cur.execute(
-                """
-                SELECT
-                    categoria,
-                    COUNT(*) AS total_productos,
-                    COALESCE(SUM(stock), 0) AS unidades_totales,
-                    COALESCE(SUM(precio * stock), 0) AS valor_categoria
-                FROM productos
-                GROUP BY categoria
-                ORDER BY categoria ASC;
-                """
-            )
-            por_categoria = cur.fetchall()
-
-            return {
-                "total_productos": generales["total_productos"],
-                "valor_inventario": float(generales["valor_inventario"]),
-                "productos_stock_bajo": generales["productos_stock_bajo"],
-                "por_categoria": [
-                    {
-                        "categoria": fila["categoria"],
-                        "total_productos": fila["total_productos"],
-                        "unidades_totales": fila["unidades_totales"],
-                        "valor_categoria": float(fila["valor_categoria"]),
-                    }
-                    for fila in por_categoria
-                ],
-            }
+            return cur.fetchall()
